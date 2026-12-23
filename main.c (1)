@@ -1,0 +1,127 @@
+ #include <LPC21xx.H>
+
+#include "delay.h"
+
+#include "CAN_HEADER.h"
+
+
+#define flame_sensor (1<<10)
+
+
+CAN_MSG m1;
+
+
+void servo_init(void)
+
+{
+	VPBDIV=1;
+    // Configure P0.1 as PWM3
+    PINSEL0 |= 0x00000008;
+
+    // PWM Initialization
+    PWMTCR = 0x02;       // Reset PWM timer
+
+    PWMPR = 59;          // Prescaler
+
+    PWMMR0 = 20000;      // 20 ms time period
+
+    PWMMR3 = 1000;       // Initial pulse width
+
+    PWMMCR = 0x02;       // Reset TC when MR0 matches
+
+    PWMPCR = 0x0800;     // Enable PWM3 output
+
+    PWMLER = 0x09;       // Load MR0 and MR3
+
+    PWMTCR = 0x09;       // Enable PWM and counter
+}
+
+unsigned int ir_detect(void)
+
+{
+
+    if((IOPIN0 & flame_sensor) == 0)
+        return 1;
+    else
+        return 0;
+}
+
+void send_status(unsigned int fire, unsigned int angle)
+
+{
+
+    m1.id = 0x100;
+    m1.dlc = 8;
+    m1.rtr = 0;
+    m1.byteA = fire;
+    m1.byteB = angle;
+    CAN_tx(m1);
+}
+
+int main(void)
+
+{
+
+    unsigned int locked;
+    unsigned int angle;
+   //VPBDIV = 1;
+    //IODIR0 &= ~flame_sensor;
+    servo_init();
+    CAN_init();
+    angle = 0;
+    while(1)
+    {
+	  	
+       locked = 0;
+
+        /* SCANNING FROM CURRENT ANGLE */
+
+        while(angle <= 180)
+        {
+
+           PWMMR3 = 1000 + ((angle * 1000) / 180);
+            PWMLER = 0X08;
+            delay_ms(2000);
+            if(ir_detect())
+            {
+               locked = 1;
+                /* FIRE DETECTED */	  
+
+               send_status(1, angle);
+                break;
+            } 
+            angle = angle + 5;
+        }	
+        /* LOCK MODE */
+        while(locked == 1)
+        {		 
+          delay_ms(200);
+            if(ir_detect() == 0)
+            {
+             locked = 0;
+                /* NO FIRE */
+               send_status(0, angle);
+                /* RESUME FROM NEXT 20 DEGREE */
+                angle = angle + 20;
+            }
+        }
+        /* COMPLETE SCAN */
+
+        if(angle > 180)
+        {
+           angle = 0;
+
+            /* NO FIRE */
+            send_status(0,0); 
+			    // Return servo to 0 degrees
+   // PWMMR3 = 1000;
+  //  PWMLER = 0x08;
+
+   // delay_ms(200);
+
+        }
+
+    }
+  
+
+}
